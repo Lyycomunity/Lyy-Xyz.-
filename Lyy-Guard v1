@@ -1,0 +1,383 @@
+-- lyy_guard_v2.lua | Delta Executor (Android/iOS)
+-- UI ramping persegi panjang, sudut melengkung, outline rainbow ngalir, teks rainbow.
+-- ForceField + anti fling + access key.
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local player = Players.LocalPlayer
+local CoreGui = game:GetService("CoreGui")
+
+local function getGuiParent()
+    local ok, hui = pcall(function()
+        if gethui then return gethui() end
+    end)
+    if ok and hui then
+        local pcallOk = pcall(function()
+            local test = Instance.new("Folder")
+            test.Parent = hui
+            test:Destroy()
+        end)
+        if pcallOk then return hui end
+    end
+    local ok2, cg = pcall(function() return CoreGui end)
+    if ok2 and cg then return cg end
+    return player:WaitForChild("PlayerGui")
+end
+
+local guiParent = getGuiParent()
+
+local ACCESS_KEY = "AZAMGANTENGDEH"
+local unlocked = false
+
+local forceOn = true
+local character, humanoid, rootPart
+local forceField
+local antiFlingConn
+local lastPos
+local lastCheck = 0
+
+-- ============================================================
+-- FORCEFIELD + ANTI FLING
+-- ============================================================
+local function ensureShield()
+    if not forceOn or not unlocked or not character or not character.Parent then return end
+    if forceField and forceField.Parent then
+        forceField.Visible = true
+        return
+    end
+    local existing = character:FindFirstChildOfClass("ForceField")
+    if existing then
+        existing.Visible = true
+        forceField = existing
+        return
+    end
+    forceField = Instance.new("ForceField")
+    forceField.Name = "LyyGuardForce"
+    forceField.Visible = true
+    forceField.Parent = character
+end
+
+local function applyForce()
+    if not character then return end
+    if forceOn and unlocked then
+        ensureShield()
+        if humanoid and humanoid.Parent then
+            humanoid.MaxHealth = math.huge
+            humanoid.Health = math.huge
+        end
+    else
+        if forceField and forceField.Parent then forceField:Destroy() end
+        forceField = nil
+        if humanoid and humanoid.Parent then
+            humanoid.MaxHealth = 100
+            humanoid.Health = math.min(humanoid.Health, 100)
+        end
+    end
+end
+
+local function startAntiFling()
+    if antiFlingConn then return end
+    antiFlingConn = RunService.Heartbeat:Connect(function()
+        if not forceOn or not unlocked or not rootPart or not rootPart.Parent then return end
+        local vel = rootPart.AssemblyLinearVelocity
+        local angVel = rootPart.AssemblyAngularVelocity
+        if vel.Magnitude > 120 then
+            rootPart.AssemblyLinearVelocity = vel.Unit * 40
+        end
+        if angVel.Magnitude > 15 then
+            rootPart.AssemblyAngularVelocity = Vector3.zero
+        end
+        local now = tick()
+        if lastPos and now - lastCheck < 0.2 then
+            local dist = (rootPart.Position - lastPos).Magnitude
+            if dist > 35 then
+                rootPart.CFrame = CFrame.new(lastPos)
+                rootPart.AssemblyLinearVelocity = Vector3.zero
+                rootPart.AssemblyAngularVelocity = Vector3.zero
+            else
+                lastPos = rootPart.Position
+                lastCheck = now
+            end
+        else
+            lastPos = rootPart.Position
+            lastCheck = now
+        end
+    end)
+end
+
+local function stopAntiFling()
+    if antiFlingConn then antiFlingConn:Disconnect(); antiFlingConn = nil end
+end
+
+local function bind(newChar)
+    forceField = nil
+    character = newChar
+    rootPart = newChar:WaitForChild("HumanoidRootPart")
+    humanoid = newChar:WaitForChild("Humanoid")
+    lastPos = rootPart.Position
+    lastCheck = tick()
+
+    humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
+    humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+
+    applyForce()
+    if forceOn and unlocked then startAntiFling() end
+end
+
+if player.Character then bind(player.Character) end
+player.CharacterAdded:Connect(bind)
+
+RunService.Stepped:Connect(function()
+    if forceOn and unlocked and character and character.Parent then
+        ensureShield()
+        if humanoid and humanoid.Parent then
+            if humanoid.MaxHealth ~= math.huge then humanoid.MaxHealth = math.huge end
+            if humanoid.Health ~= math.huge then humanoid.Health = math.huge end
+        end
+    end
+end)
+
+-- ============================================================
+-- UI: Lyy-guard 🛡 — persegi panjang ramping, sudut melengkung
+-- ============================================================
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "LyyGuardGuiV2"
+screenGui.ResetOnSpawn = false
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+screenGui.IgnoreGuiInset = true
+screenGui.DisplayOrder = 999
+screenGui.Parent = guiParent
+
+local RAINBOW_STOPS = {
+    ColorSequenceKeypoint.new(0.00, Color3.fromRGB(255, 0, 0)),
+    ColorSequenceKeypoint.new(0.17, Color3.fromRGB(255, 128, 0)),
+    ColorSequenceKeypoint.new(0.33, Color3.fromRGB(255, 255, 0)),
+    ColorSequenceKeypoint.new(0.50, Color3.fromRGB(0, 255, 0)),
+    ColorSequenceKeypoint.new(0.67, Color3.fromRGB(0, 200, 255)),
+    ColorSequenceKeypoint.new(0.83, Color3.fromRGB(90, 0, 255)),
+    ColorSequenceKeypoint.new(1.00, Color3.fromRGB(255, 0, 0)),
+}
+
+-- Panel ramping panjang (bukan kotak)
+local frame = Instance.new("Frame")
+frame.Size = UDim2.new(0, 240, 0, 52)
+frame.Position = UDim2.new(0.5, -120, 0.5, -26)
+frame.BackgroundColor3 = Color3.fromRGB(14, 15, 20)
+frame.BorderSizePixel = 0
+frame.Parent = screenGui
+
+local corner = Instance.new("UICorner")
+corner.CornerRadius = UDim.new(0, 16)
+corner.Parent = frame
+
+-- Outline rainbow ngalir di keliling rounded frame
+local stroke = Instance.new("UIStroke")
+stroke.Thickness = 3
+stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+stroke.LineJoinMode = Enum.LineJoinMode.Round
+stroke.Parent = frame
+
+local strokeGrad = Instance.new("UIGradient")
+strokeGrad.Color = ColorSequence.new(RAINBOW_STOPS)
+strokeGrad.Rotation = 45
+strokeGrad.Parent = stroke
+
+RunService.RenderStepped:Connect(function(dt)
+    if not strokeGrad.Parent then return end
+    strokeGrad.Rotation = (strokeGrad.Rotation + dt * 90) % 360
+end)
+
+-- Layout di dalam frame: kiri judul, kanan tombol
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(0.6, -14, 1, -10)
+title.Position = UDim2.new(0, 12, 0, 5)
+title.BackgroundTransparency = 1
+title.Text = "Lyy-guard 🛡"
+title.TextColor3 = Color3.fromRGB(255, 255, 255)
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.TextScaled = true
+title.Font = Enum.Font.GothamBlack
+title.ZIndex = 3
+title.Parent = frame
+
+local titleGrad = Instance.new("UIGradient")
+titleGrad.Color = ColorSequence.new(RAINBOW_STOPS)
+titleGrad.Rotation = 0
+titleGrad.Parent = title
+
+RunService.RenderStepped:Connect(function()
+    if not titleGrad.Parent then return end
+    titleGrad.Offset = Vector2.new((tick() * 0.4) % 1, 0)
+end)
+
+local toggleBtn = Instance.new("TextButton")
+toggleBtn.Size = UDim2.new(0.4, -14, 1, -14)
+toggleBtn.Position = UDim2.new(0.6, 4, 0, 7)
+toggleBtn.BackgroundColor3 = Color3.fromRGB(40, 42, 54)
+toggleBtn.Text = "LOCKED"
+toggleBtn.TextColor3 = Color3.fromRGB(220, 220, 230)
+toggleBtn.TextScaled = true
+toggleBtn.Font = Enum.Font.GothamBold
+toggleBtn.AutoButtonColor = false
+toggleBtn.ZIndex = 3
+toggleBtn.Parent = frame
+local btnCorner = Instance.new("UICorner")
+btnCorner.CornerRadius = UDim.new(0, 10)
+btnCorner.Parent = toggleBtn
+
+-- Overlay key: muncul di bawah frame, melebar
+local keyOverlay = Instance.new("Frame")
+keyOverlay.Size = UDim2.new(0, 240, 0, 74)
+keyOverlay.Position = UDim2.new(0.5, -120, 0.5, 34)
+keyOverlay.BackgroundColor3 = Color3.fromRGB(10, 11, 16)
+keyOverlay.BorderSizePixel = 0
+keyOverlay.ZIndex = 10
+keyOverlay.Parent = screenGui
+
+local keyCorner = Instance.new("UICorner")
+keyCorner.CornerRadius = UDim.new(0, 14)
+keyCorner.Parent = keyOverlay
+
+local keyStroke = Instance.new("UIStroke")
+keyStroke.Thickness = 2
+keyStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+keyStroke.LineJoinMode = Enum.LineJoinMode.Round
+keyStroke.Parent = keyOverlay
+local keyStrokeGrad = Instance.new("UIGradient")
+keyStrokeGrad.Color = ColorSequence.new(RAINBOW_STOPS)
+keyStrokeGrad.Rotation = 45
+keyStrokeGrad.Parent = keyStroke
+
+RunService.RenderStepped:Connect(function(dt)
+    if not keyStrokeGrad.Parent then return end
+    keyStrokeGrad.Rotation = (keyStrokeGrad.Rotation + dt * 90) % 360
+end)
+
+local keyBox = Instance.new("TextBox")
+keyBox.Size = UDim2.new(0.62, -8, 0, 30)
+keyBox.Position = UDim2.new(0, 10, 0, 12)
+keyBox.BackgroundColor3 = Color3.fromRGB(24, 26, 34)
+keyBox.Text = ""
+keyBox.PlaceholderText = "key..."
+keyBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+keyBox.PlaceholderColor3 = Color3.fromRGB(120, 125, 140)
+keyBox.TextScaled = true
+keyBox.Font = Enum.Font.Gotham
+keyBox.ClearTextOnFocus = false
+keyBox.ZIndex = 11
+keyBox.Parent = keyOverlay
+local kbCorner = Instance.new("UICorner")
+kbCorner.CornerRadius = UDim.new(0, 8)
+kbCorner.Parent = keyBox
+
+local keyBtn = Instance.new("TextButton")
+keyBtn.Size = UDim2.new(0.38, -12, 0, 30)
+keyBtn.Position = UDim2.new(0.62, 2, 0, 12)
+keyBtn.BackgroundColor3 = Color3.fromRGB(80, 50, 180)
+keyBtn.Text = "UNLOCK"
+keyBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+keyBtn.TextScaled = true
+keyBtn.Font = Enum.Font.GothamBold
+keyBtn.AutoButtonColor = false
+keyBtn.ZIndex = 11
+keyBtn.Parent = keyOverlay
+local keyBtnCorner = Instance.new("UICorner")
+keyBtnCorner.CornerRadius = UDim.new(0, 8)
+keyBtnCorner.Parent = keyBtn
+
+local feedback = Instance.new("TextLabel")
+feedback.Size = UDim2.new(1, -16, 0, 18)
+feedback.Position = UDim2.new(0, 8, 0, 48)
+feedback.BackgroundTransparency = 1
+feedback.Text = ""
+feedback.TextColor3 = Color3.fromRGB(255, 80, 80)
+feedback.TextScaled = true
+feedback.Font = Enum.Font.Gotham
+feedback.ZIndex = 11
+feedback.Parent = keyOverlay
+
+local function unlock()
+    if unlocked then return end
+    unlocked = true
+    forceOn = true
+    keyOverlay:Destroy()
+    applyForce()
+    if character then startAntiFling() end
+    toggleBtn.Text = "FORCE: ON"
+    toggleBtn.BackgroundColor3 = Color3.fromRGB(30, 90, 50)
+    toggleBtn.TextColor3 = Color3.fromRGB(120, 255, 160)
+end
+
+local function tryKey()
+    local input = keyBox.Text:gsub("%s+", ""):upper()
+    if input == ACCESS_KEY:upper() then
+        unlock()
+    else
+        feedback.Text = "KEY SALAH"
+        keyBox.Text = ""
+    end
+end
+
+keyBtn.MouseButton1Click:Connect(tryKey)
+keyBox.FocusLost:Connect(function(enterPressed)
+    if enterPressed then tryKey() end
+end)
+
+toggleBtn.MouseButton1Click:Connect(function()
+    if not unlocked then return end
+    forceOn = not forceOn
+    applyForce()
+    if forceOn then
+        startAntiFling()
+        toggleBtn.Text = "FORCE: ON"
+        toggleBtn.BackgroundColor3 = Color3.fromRGB(30, 90, 50)
+        toggleBtn.TextColor3 = Color3.fromRGB(120, 255, 160)
+    else
+        stopAntiFling()
+        toggleBtn.Text = "FORCE: OFF"
+        toggleBtn.BackgroundColor3 = Color3.fromRGB(40, 42, 54)
+        toggleBtn.TextColor3 = Color3.fromRGB(220, 220, 230)
+    end
+end)
+
+-- Drag hanya dari frame (bukan dari keyOverlay)
+local dragging, dragStart, startPos, dragOffset
+frame.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+    or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragStart = input.Position
+        startPos = frame.Position
+        dragOffset = Vector2.new(
+            frame.AbsolutePosition.X - keyOverlay.AbsolutePosition.X,
+            frame.AbsolutePosition.Y - keyOverlay.AbsolutePosition.Y
+        )
+    end
+end)
+frame.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+    or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = false
+    end
+end)
+UserInputService.InputChanged:Connect(function(input)
+    if not dragging then return end
+    if input.UserInputType == Enum.UserInputType.MouseMovement
+    or input.UserInputType == Enum.UserInputType.Touch then
+        local delta = input.Position - dragStart
+        frame.Position = UDim2.new(
+            startPos.X.Scale, startPos.X.Offset + delta.X,
+            startPos.Y.Scale, startPos.Y.Offset + delta.Y
+        )
+        if keyOverlay and keyOverlay.Parent then
+            keyOverlay.Position = UDim2.new(
+                frame.Position.X.Scale, frame.Position.X.Offset,
+                frame.Position.Y.Scale, frame.Position.Y.Offset + 86
+            )
+        end
+    end
+end)
+
+print("[Lyy-guard 🛡 v2] loaded — key: AZAMGANTENGDEH")

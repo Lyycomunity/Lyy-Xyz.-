@@ -1,0 +1,1013 @@
+-- lyy_lotus_mega_v3.lua | Delta Executor (Android/iOS)
+-- UI 2 mode: HOME (ava, username, FPS, Ping) + EXECUTE (semua toggle).
+-- Decal spam banyak (6 sisi + part ngambang) + Nuts Lil Peep fix.
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Lighting = game:GetService("Lighting")
+local Stats = game:GetService("Stats")
+
+local player = Players.LocalPlayer
+local okHui, hui = pcall(function() return gethui and gethui() end)
+local guiParent = (okHui and hui) or game:GetService("CoreGui")
+
+local state = {
+    decalSpam = false, rainbowParts = false, bodyText = false,
+    skybox = false, nuts = false, greenFire = false, lagKiller = false,
+}
+
+local spawnedParts, spawnedGuis, spawnedSounds = {}, {}, {}
+local skyInstance, oldSkybox
+local rainbowThread, lagThread
+local rainbowPartsList, lagParts = {}, {}
+local decalThread
+local activeTab = "Home"
+
+local NUTS_ID = "rbxassetid://93174457535427"
+local DECAL_TEXT = "LOTUSSTEAM HACKED"
+local BODY_TEXT = "LYY+LOTUS"
+local SKY_TEXT = "LOTUSSTEAM"
+local TEXT_COLOR = Color3.fromRGB(255, 40, 40)
+local FIRE_GREEN = Color3.fromRGB(60, 255, 120)
+local FIRE_YELLOW = Color3.fromRGB(220, 255, 80)
+local MAX_DECALS = 400
+
+-- ============================================================
+-- HELPERS
+-- ============================================================
+local function corner(p, r)
+    local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, r or 6); c.Parent = p; return c
+end
+
+local function makeRealisticFire(part)
+    local fire = Instance.new("ParticleEmitter")
+    fire.Texture = "rbxasset://textures/particles/fire_main.dds"
+    fire.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0.0, Color3.fromRGB(200, 255, 150)),
+        ColorSequenceKeypoint.new(0.3, FIRE_GREEN),
+        ColorSequenceKeypoint.new(0.7, Color3.fromRGB(0, 180, 60)),
+        ColorSequenceKeypoint.new(1.0, Color3.fromRGB(0, 60, 20)),
+    })
+    fire.Size = NumberSequence.new({
+        NumberSequenceKeypoint.new(0.0, 1.2),
+        NumberSequenceKeypoint.new(0.5, 1.6),
+        NumberSequenceKeypoint.new(1.0, 0.2),
+    })
+    fire.Transparency = NumberSequence.new({
+        NumberSequenceKeypoint.new(0.0, 0.2),
+        NumberSequenceKeypoint.new(0.5, 0.4),
+        NumberSequenceKeypoint.new(1.0, 1.0),
+    })
+    fire.Lifetime = NumberRange.new(0.5, 1.0)
+    fire.Rate = 35
+    fire.Speed = NumberRange.new(3, 6)
+    fire.SpreadAngle = Vector2.new(15, 15)
+    fire.Rotation = NumberRange.new(-360, 360)
+    fire.RotSpeed = NumberRange.new(-90, 90)
+    fire.LightEmission = 1
+    fire.Parent = part
+
+    local ember = Instance.new("ParticleEmitter")
+    ember.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+    ember.Color = ColorSequence.new(FIRE_YELLOW)
+    ember.Size = NumberSequence.new({
+        NumberSequenceKeypoint.new(0.0, 0.25),
+        NumberSequenceKeypoint.new(1.0, 0),
+    })
+    ember.Transparency = NumberSequence.new({
+        NumberSequenceKeypoint.new(0.0, 0),
+        NumberSequenceKeypoint.new(1.0, 1),
+    })
+    ember.Lifetime = NumberRange.new(0.4, 0.9)
+    ember.Rate = 25
+    ember.Speed = NumberRange.new(4, 8)
+    ember.SpreadAngle = Vector2.new(35, 35)
+    ember.LightEmission = 1
+    ember.Parent = part
+
+    local smoke = Instance.new("ParticleEmitter")
+    smoke.Texture = "rbxasset://textures/particles/smoke_main.dds"
+    smoke.Color = ColorSequence.new(Color3.fromRGB(40, 60, 40))
+    smoke.Size = NumberSequence.new({
+        NumberSequenceKeypoint.new(0.0, 1.0),
+        NumberSequenceKeypoint.new(1.0, 2.2),
+    })
+    smoke.Transparency = NumberSequence.new({
+        NumberSequenceKeypoint.new(0.0, 0.6),
+        NumberSequenceKeypoint.new(0.6, 0.8),
+        NumberSequenceKeypoint.new(1.0, 1.0),
+    })
+    smoke.Lifetime = NumberRange.new(1.0, 1.8)
+    smoke.Rate = 10
+    smoke.Speed = NumberRange.new(2, 4)
+    smoke.SpreadAngle = Vector2.new(10, 10)
+    smoke.Parent = part
+
+    local light = Instance.new("PointLight")
+    light.Color = FIRE_GREEN
+    light.Brightness = 1.5
+    light.Range = 8
+    light.Parent = part
+end
+
+-- ============================================================
+-- SKYBOX
+-- ============================================================
+local function startSkybox()
+    if state.skybox then return end
+    state.skybox = true
+    local existing = Lighting:FindFirstChildOfClass("Sky")
+    if existing then oldSkybox = existing:Clone(); existing:Destroy() end
+    skyInstance = Instance.new("Sky"); skyInstance.Name = "LotusSky"; skyInstance.Parent = Lighting
+
+    local cc = Lighting:FindFirstChild("LotusRedTint")
+    if not cc then
+        cc = Instance.new("ColorCorrectionEffect")
+        cc.Name = "LotusRedTint"
+        cc.TintColor = Color3.fromRGB(255, 60, 60)
+        cc.Saturation = 0.2; cc.Brightness = 0.05; cc.Contrast = 0.2
+        cc.Parent = Lighting
+    end
+
+    local skyPart = Instance.new("Part")
+    skyPart.Name = "LotusSkyTextPart"
+    skyPart.Size = Vector3.new(1, 1, 1)
+    skyPart.Anchored = true; skyPart.CanCollide = false; skyPart.CanTouch = false; skyPart.Transparency = 1
+    skyPart.Position = Vector3.new(0, 500, 0)
+    skyPart.Parent = workspace
+    table.insert(spawnedParts, skyPart)
+
+    local bb = Instance.new("BillboardGui")
+    bb.Size = UDim2.new(0, 400, 0, 100)
+    bb.AlwaysOnTop = true; bb.Parent = skyPart
+
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(1, 0, 1, 0)
+    label.BackgroundTransparency = 1
+    label.Text = SKY_TEXT
+    label.TextColor3 = Color3.fromRGB(255, 255, 255)
+    label.TextStrokeTransparency = 0
+    label.TextStrokeColor3 = Color3.fromRGB(255, 0, 0)
+    label.TextScaled = true
+    label.Font = Enum.Font.GothamBlack
+    label.Parent = bb
+    table.insert(spawnedGuis, bb)
+end
+
+local function stopSkybox()
+    state.skybox = false
+    if skyInstance then skyInstance:Destroy(); skyInstance = nil end
+    local cc = Lighting:FindFirstChild("LotusRedTint"); if cc then cc:Destroy() end
+    if oldSkybox then oldSkybox.Parent = Lighting; oldSkybox = nil end
+    for _, p in ipairs(spawnedParts) do
+        if p and p.Parent and p.Name == "LotusSkyTextPart" then p:Destroy() end
+    end
+end
+
+-- ============================================================
+-- NUTS FIX
+-- ============================================================
+local function startNuts()
+    if state.nuts then return end
+    state.nuts = true
+
+    local char = player.Character
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    if not root then
+        task.wait(0.5)
+        root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+        if not root then return end
+    end
+
+    local speaker = Instance.new("Part")
+    speaker.Name = "LotusNutsSpeaker"
+    speaker.Size = Vector3.new(5, 5, 5)
+    speaker.Position = root.Position
+    speaker.Anchored = true
+    speaker.CanCollide = false
+    speaker.CanTouch = false
+    speaker.CanQuery = false
+    speaker.Transparency = 1
+    speaker.Parent = workspace
+    table.insert(spawnedParts, speaker)
+
+    local snd = Instance.new("Sound")
+    snd.Name = "LotusNutsSound"
+    snd.SoundId = NUTS_ID
+    snd.Volume = 10
+    snd.Looped = true
+    snd.PlaybackSpeed = 1
+    snd.RollOffMaxDistance = 100000
+    snd.RollOffMinDistance = 10
+    snd.Parent = speaker
+    table.insert(spawnedSounds, snd)
+
+    snd.Loaded:Connect(function()
+        print("[LotusNuts] loaded, duration:", snd.TimeLength)
+    end)
+
+    snd:Play()
+
+    -- Retry kalau belum loaded / durasi 0
+    task.spawn(function()
+        local tries = 0
+        while state.nuts and tries < 10 do
+            task.wait(1)
+            if snd and snd.Parent and snd.TimeLength <= 0 then
+                tries = tries + 1
+                snd.SoundId = NUTS_ID
+                snd:Play()
+            elseif snd and snd.Parent and snd.TimeLength > 0 and not snd.IsPlaying then
+                snd:Play()
+            end
+        end
+    end)
+
+    -- Loop restart kalau selesai
+    task.spawn(function()
+        while state.nuts do
+            task.wait(1)
+            if snd and snd.Parent and snd.TimeLength > 0 and snd.TimePosition >= snd.TimeLength - 0.3 then
+                snd.TimePosition = 0
+                snd:Play()
+            end
+        end
+    end)
+end
+
+local function stopNuts()
+    state.nuts = false
+    for _, s in ipairs(spawnedSounds) do
+        if s and s.Parent and s.Name == "LotusNutsSound" then s:Stop(); s:Destroy() end
+    end
+    for _, p in ipairs(spawnedParts) do
+        if p and p.Parent and p.Name == "LotusNutsSpeaker" then p:Destroy() end
+    end
+end
+
+-- ============================================================
+-- DECAL SPAM — banyak (6 sisi + slab + part ngambang)
+-- ============================================================
+local function makeDecalOnPart(targetPart)
+    if not targetPart or not targetPart:IsA("BasePart") then return end
+    if targetPart.Name:find("Lotus") or targetPart.Name:find("Lyy") then return end
+    if targetPart:GetAttribute("LotusSpammed") then return end
+    targetPart:SetAttribute("LotusSpammed", true)
+
+    local s = targetPart.Size
+    if s.X < 2 and s.Z < 2 and s.Y < 2 then return end
+
+    local faces = {
+        {Enum.NormalId.Front, Vector3.new(0, 0, -(s.Z/2 + 0.05)), Vector3.new(s.X, s.Y, 0.08)},
+        {Enum.NormalId.Back,  Vector3.new(0, 0, (s.Z/2 + 0.05)),  Vector3.new(s.X, s.Y, 0.08)},
+        {Enum.NormalId.Left,  Vector3.new(-(s.X/2 + 0.05), 0, 0), Vector3.new(0.08, s.Y, s.Z)},
+        {Enum.NormalId.Right, Vector3.new((s.X/2 + 0.05), 0, 0),  Vector3.new(0.08, s.Y, s.Z)},
+        {Enum.NormalId.Top,   Vector3.new(0, s.Y/2 + 0.05, 0),    Vector3.new(s.X, 0.08, s.Z)},
+        {Enum.NormalId.Bottom,Vector3.new(0, -(s.Y/2 + 0.05), 0), Vector3.new(s.X, 0.08, s.Z)},
+    }
+
+    for i, f in ipairs(faces) do
+        local slab = Instance.new("Part")
+        slab.Name = "LotusDecalSlab"
+        slab.Size = f[3]
+        slab.CFrame = targetPart.CFrame * CFrame.new(f[2])
+        slab.Anchored = true; slab.CanCollide = false; slab.CanTouch = false; slab.CanQuery = false
+        slab.Transparency = 0.05
+        slab.Color = Color3.fromRGB(8, 8, 8)
+        slab.Material = Enum.Material.SmoothPlastic
+        slab.Parent = workspace
+
+        local sg = Instance.new("SurfaceGui")
+        sg.Name = "LotusHackGui"
+        sg.Face = Enum.NormalId.Front
+        sg.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+        sg.PixelsPerStud = 50
+        sg.AlwaysOnTop = true
+        sg.Parent = slab
+
+        local lbl = Instance.new("TextLabel")
+        lbl.Size = UDim2.new(1, 0, 1, 0)
+        lbl.BackgroundColor3 = Color3.fromRGB(0, 0, 0); lbl.BackgroundTransparency = 0.15
+        lbl.Text = DECAL_TEXT
+        lbl.TextColor3 = TEXT_COLOR
+        lbl.TextScaled = true
+        lbl.TextStrokeTransparency = 0
+        lbl.TextStrokeColor3 = Color3.fromRGB(255, 255, 255)
+        lbl.Font = Enum.Font.GothamBlack
+        lbl.Parent = sg
+
+        table.insert(spawnedParts, slab)
+        table.insert(spawnedGuis, sg)
+    end
+end
+
+local function makeFloatingDecal()
+    local char = player.Character
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    if not root then return end
+    for i = 1, 8 do
+        local p = Instance.new("Part")
+        p.Name = "LotusDecalSlab"
+        p.Size = Vector3.new(4, 0.1, 3)
+        p.Position = root.Position + Vector3.new(
+            math.random(-40, 40),
+            math.random(2, 25),
+            math.random(-40, 40)
+        )
+        p.Anchored = true; p.CanCollide = false; p.CanTouch = false; p.CanQuery = false
+        p.Transparency = 0.05
+        p.Color = Color3.fromRGB(8, 8, 8)
+        p.Material = Enum.Material.SmoothPlastic
+        p.Parent = workspace
+
+        local sg = Instance.new("SurfaceGui")
+        sg.Name = "LotusHackGui"
+        sg.Face = Enum.NormalId.Top
+        sg.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+        sg.PixelsPerStud = 55
+        sg.AlwaysOnTop = true
+        sg.Parent = p
+
+        local lbl = Instance.new("TextLabel")
+        lbl.Size = UDim2.new(1, 0, 1, 0)
+        lbl.BackgroundColor3 = Color3.fromRGB(0, 0, 0); lbl.BackgroundTransparency = 0.15
+        lbl.Text = DECAL_TEXT
+        lbl.TextColor3 = TEXT_COLOR
+        lbl.TextScaled = true
+        lbl.TextStrokeTransparency = 0
+        lbl.TextStrokeColor3 = Color3.fromRGB(255, 255, 255)
+        lbl.Font = Enum.Font.GothamBlack
+        lbl.Parent = sg
+
+        table.insert(spawnedParts, p)
+        table.insert(spawnedGuis, sg)
+    end
+end
+
+local function startDecalSpam()
+    if state.decalSpam then return end
+    state.decalSpam = true
+    decalThread = task.spawn(function()
+        while state.decalSpam do
+            local n = 0
+            for _, obj in ipairs(workspace:GetDescendants()) do
+                if n >= MAX_DECALS then break end
+                if obj:IsA("BasePart") and not obj:GetAttribute("LotusSpammed") then
+                    makeDecalOnPart(obj)
+                    n = n + 1
+                end
+            end
+            makeFloatingDecal()
+            task.wait(0.15)
+        end
+    end)
+end
+
+local function stopDecalSpam()
+    state.decalSpam = false
+    if decalThread then task.cancel(decalThread); decalThread = nil end
+    for _, p in ipairs(spawnedParts) do
+        if p and p.Parent and p.Name == "LotusDecalSlab" then p:Destroy() end
+    end
+    for _, g in ipairs(spawnedGuis) do
+        if g and g.Parent and g.Name == "LotusHackGui" then g:Destroy() end
+    end
+    for _, obj in ipairs(workspace:GetDescendants()) do
+        if obj:IsA("BasePart") and obj:GetAttribute("LotusSpammed") then
+            obj:SetAttribute("LotusSpammed", nil)
+        end
+    end
+end
+
+-- ============================================================
+-- RAINBOW
+-- ============================================================
+local function applyRainbowPart(targetPart)
+    if not targetPart or not targetPart:IsA("BasePart") then return end
+    if targetPart.Name:find("Lotus") or targetPart.Name:find("Lyy") then return end
+    if targetPart:GetAttribute("LotusRainbow") then return end
+    targetPart:SetAttribute("LotusRainbow", true)
+    local s = targetPart.Size
+    local slab = Instance.new("Part")
+    slab.Name = "LotusRainbowSlab"
+    slab.Size = Vector3.new(s.X + 0.02, s.Y + 0.02, s.Z + 0.02)
+    slab.CFrame = targetPart.CFrame
+    slab.Anchored = true; slab.CanCollide = false; slab.CanTouch = false; slab.CanQuery = false
+    slab.Transparency = 0.15
+    slab.Color = Color3.fromHSV(0, 1, 1)
+    slab.Material = Enum.Material.Neon
+    slab.Parent = workspace
+    table.insert(rainbowPartsList, slab)
+    table.insert(spawnedParts, slab)
+end
+
+local function startRainbowParts()
+    if state.rainbowParts then return end
+    state.rainbowParts = true
+    for _, obj in ipairs(workspace:GetDescendants()) do
+        if obj:IsA("BasePart") then
+            local s = obj.Size
+            if s.X >= 4 or s.Z >= 4 then applyRainbowPart(obj) end
+        end
+    end
+    rainbowThread = task.spawn(function()
+        while state.rainbowParts do
+            local hue = (tick() * 0.3) % 1
+            local color = Color3.fromHSV(hue, 1, 1)
+            for _, slab in ipairs(rainbowPartsList) do
+                if slab and slab.Parent then slab.Color = color end
+            end
+            task.wait(0.05)
+        end
+    end)
+end
+
+local function stopRainbowParts()
+    state.rainbowParts = false
+    if rainbowThread then task.cancel(rainbowThread); rainbowThread = nil end
+    for _, slab in ipairs(rainbowPartsList) do
+        if slab and slab.Parent then slab:Destroy() end
+    end
+    rainbowPartsList = {}
+    for _, obj in ipairs(workspace:GetDescendants()) do
+        if obj:IsA("BasePart") and obj:GetAttribute("LotusRainbow") then
+            obj:SetAttribute("LotusRainbow", nil)
+        end
+    end
+end
+
+-- ============================================================
+-- BODY TEXT
+-- ============================================================
+local function spawnBodySlab(bodyPart, faceIdx)
+    if not bodyPart or not bodyPart:IsA("BasePart") then return end
+    local s = bodyPart.Size
+    local faces = {
+        Vector3.new(0, 0, -(s.Z/2 + 0.05)),
+        Vector3.new(0, 0, (s.Z/2 + 0.05)),
+        Vector3.new(-(s.X/2 + 0.05), 0, 0),
+        Vector3.new((s.X/2 + 0.05), 0, 0),
+        Vector3.new(0, s.Y/2 + 0.05, 0),
+        Vector3.new(0, -(s.Y/2 + 0.05), 0),
+    }
+    local sizes = {
+        Vector3.new(s.X, s.Y, 0.08), Vector3.new(s.X, s.Y, 0.08),
+        Vector3.new(0.08, s.Y, s.Z), Vector3.new(0.08, s.Y, s.Z),
+        Vector3.new(s.X, 0.08, s.Z), Vector3.new(s.X, 0.08, s.Z),
+    }
+    local slab = Instance.new("Part")
+    slab.Name = "LotusBodyTextSlab"
+    slab.Size = sizes[faceIdx]
+    slab.CFrame = bodyPart.CFrame * CFrame.new(faces[faceIdx])
+    slab.Anchored = false; slab.CanCollide = false; slab.CanTouch = false
+    slab.CanQuery = false; slab.Massless = true
+    slab.Transparency = 0.05
+    slab.Color = Color3.fromRGB(10, 10, 10)
+    slab.Material = Enum.Material.SmoothPlastic
+    slab.Parent = workspace
+
+    local weld = Instance.new("WeldConstraint")
+    weld.Part0 = bodyPart; weld.Part1 = slab; weld.Parent = slab
+
+    local sg = Instance.new("SurfaceGui")
+    sg.Name = "LotusBodyTextGui"; sg.Face = Enum.NormalId.Front
+    sg.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+    sg.PixelsPerStud = 50; sg.AlwaysOnTop = true; sg.Parent = slab
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(1, 0, 1, 0)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = BODY_TEXT
+    lbl.TextColor3 = Color3.fromRGB(255, 60, 60)
+    lbl.TextStrokeTransparency = 0
+    lbl.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+    lbl.TextScaled = true; lbl.Font = Enum.Font.GothamBlack
+    lbl.Parent = sg
+
+    table.insert(spawnedParts, slab)
+    table.insert(spawnedGuis, sg)
+end
+
+local function applyBodyText(playerModel)
+    for _, part in ipairs(playerModel:GetDescendants()) do
+        if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" then
+            if not part:GetAttribute("LotusBodyTextDone") then
+                part:SetAttribute("LotusBodyTextDone", true)
+                for i = 1, 6 do spawnBodySlab(part, i) end
+            end
+        end
+    end
+end
+
+local function clearBodyText()
+    for _, g in ipairs(spawnedGuis) do
+        if g and g.Parent and g.Name == "LotusBodyTextGui" then g:Destroy() end
+    end
+    for _, p in ipairs(spawnedParts) do
+        if p and p.Parent and p.Name == "LotusBodyTextSlab" then p:Destroy() end
+    end
+    for _, plr in ipairs(Players:GetPlayers()) do
+        local char = plr.Character
+        if char then
+            for _, part in ipairs(char:GetDescendants()) do
+                if part:IsA("BasePart") and part:GetAttribute("LotusBodyTextDone") then
+                    part:SetAttribute("LotusBodyTextDone", nil)
+                end
+            end
+        end
+    end
+end
+
+local function startBodyText()
+    if state.bodyText then return end
+    state.bodyText = true
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr.Character then applyBodyText(plr.Character) end
+    end
+end
+
+local function stopBodyText()
+    state.bodyText = false
+    clearBodyText()
+end
+
+-- ============================================================
+-- GREEN FIRE
+-- ============================================================
+local function applyGreenFire(playerModel)
+    for _, part in ipairs(playerModel:GetDescendants()) do
+        if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" then
+            if not part:GetAttribute("LotusGreenFire") then
+                part:SetAttribute("LotusGreenFire", true)
+                local s = part.Size
+                local firePart = Instance.new("Part")
+                firePart.Name = "LotusGreenFirePart"
+                firePart.Size = Vector3.new(s.X * 0.9, s.Y * 0.9, s.Z * 0.9)
+                firePart.CFrame = part.CFrame
+                firePart.Anchored = false; firePart.CanCollide = false
+                firePart.CanTouch = false; firePart.CanQuery = false
+                firePart.Massless = true
+                firePart.Transparency = 1
+                firePart.Color = FIRE_GREEN
+                firePart.Parent = workspace
+
+                local weld = Instance.new("WeldConstraint")
+                weld.Part0 = part; weld.Part1 = firePart; weld.Parent = firePart
+
+                makeRealisticFire(firePart)
+                table.insert(spawnedParts, firePart)
+            end
+        end
+    end
+end
+
+local function clearGreenFire()
+    for _, p in ipairs(spawnedParts) do
+        if p and p.Parent and p.Name == "LotusGreenFirePart" then p:Destroy() end
+    end
+    for _, plr in ipairs(Players:GetPlayers()) do
+        local char = plr.Character
+        if char then
+            for _, part in ipairs(char:GetDescendants()) do
+                if part:IsA("BasePart") and part:GetAttribute("LotusGreenFire") then
+                    part:SetAttribute("LotusGreenFire", nil)
+                end
+            end
+        end
+    end
+end
+
+-- ============================================================
+-- LAG KILLER
+-- ============================================================
+local function startLagKiller()
+    if state.lagKiller then return end
+    state.lagKiller = true
+    lagThread = task.spawn(function()
+        while state.lagKiller do
+            local char = player.Character
+            local root = char and char:FindFirstChild("HumanoidRootPart")
+            if root then
+                for i = 1, 20 do
+                    local p = Instance.new("Part")
+                    p.Name = "LotusLagPart"
+                    p.Size = Vector3.new(1, 1, 1)
+                    p.Position = root.Position + Vector3.new(
+                        math.random(-50, 50), math.random(0, 30), math.random(-50, 50)
+                    )
+                    p.Anchored = false; p.CanCollide = false
+                    p.Transparency = 0.9
+                    p.Color = Color3.fromHSV(math.random(), 1, 1)
+                    p.Material = Enum.Material.Neon
+                    p.Parent = workspace
+                    p.LocalTransparencyModifier = 1
+                    table.insert(lagParts, p)
+                end
+                for _, obj in ipairs(game:GetDescendants()) do
+                    if obj:IsA("RemoteEvent") and obj.Parent then
+                        pcall(function() obj:FireServer() end)
+                    end
+                end
+            end
+            task.wait(0.2)
+        end
+    end)
+end
+
+local function stopLagKiller()
+    state.lagKiller = false
+    if lagThread then task.cancel(lagThread); lagThread = nil end
+    for _, p in ipairs(lagParts) do
+        if p and p.Parent then p:Destroy() end
+    end
+    lagParts = {}
+end
+
+task.spawn(function()
+    while true do
+        if state.greenFire or state.bodyText then
+            for _, plr in ipairs(Players:GetPlayers()) do
+                local char = plr.Character
+                if char then
+                    if state.greenFire then applyGreenFire(char) end
+                    if state.bodyText then applyBodyText(char) end
+                end
+            end
+        end
+        task.wait(1)
+    end
+end)
+
+-- ============================================================
+-- UI — 2 MODE (HOME & EXECUTE)
+-- ============================================================
+local oldGui = guiParent:FindFirstChild("LyylusMegaV3Gui")
+if oldGui then oldGui:Destroy() end
+
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "LyylusMegaV3Gui"
+screenGui.ResetOnSpawn = false
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+screenGui.IgnoreGuiInset = true
+screenGui.DisplayOrder = 999
+screenGui.Parent = guiParent
+
+local frame = Instance.new("Frame")
+frame.Size = UDim2.new(0, 280, 0, 420)
+frame.Position = UDim2.new(0.5, -140, 0.5, -210)
+frame.BackgroundColor3 = Color3.fromRGB(14, 15, 20)
+frame.BorderSizePixel = 0
+frame.Parent = screenGui
+corner(frame, 12)
+
+local stroke = Instance.new("UIStroke")
+stroke.Color = Color3.fromRGB(255, 40, 40)
+stroke.Thickness = 2
+stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+stroke.Parent = frame
+
+local header = Instance.new("Frame")
+header.Size = UDim2.new(1, 0, 0, 34)
+header.BackgroundColor3 = Color3.fromRGB(28, 28, 28)
+header.BorderSizePixel = 0
+header.Parent = frame
+corner(header, 12)
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, -40, 1, 0)
+title.Position = UDim2.new(0, 12, 0, 0)
+title.BackgroundTransparency = 1
+title.Text = "LYY+LOTUS FE V3"
+title.TextColor3 = Color3.fromRGB(255, 255, 255)
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.TextScaled = true
+title.Font = Enum.Font.GothamBold
+title.Parent = header
+
+local minBtn = Instance.new("TextButton")
+minBtn.Size = UDim2.new(0, 24, 0, 24)
+minBtn.Position = UDim2.new(1, -30, 0, 5)
+minBtn.BackgroundColor3 = Color3.fromRGB(40, 42, 54)
+minBtn.Text = "–"
+minBtn.TextColor3 = Color3.fromRGB(220, 220, 230)
+minBtn.TextScaled = true
+minBtn.Font = Enum.Font.GothamBold
+minBtn.AutoButtonColor = false
+minBtn.Parent = header
+corner(minBtn, 6)
+
+local body = Instance.new("Frame")
+body.Size = UDim2.new(1, 0, 1, -34)
+body.Position = UDim2.new(0, 0, 0, 34)
+body.BackgroundTransparency = 1
+body.Parent = frame
+
+-- LEFT SIDEBAR: 2 MODE
+local sidebar = Instance.new("Frame")
+sidebar.Size = UDim2.new(0, 80, 1, 0)
+sidebar.BackgroundColor3 = Color3.fromRGB(20, 20, 26)
+sidebar.BorderSizePixel = 0
+sidebar.Parent = body
+corner(sidebar, 12)
+
+local pages = {}
+local navButtons = {}
+
+local function makeTab(name, y)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.new(1, -8, 0, 34)
+    b.Position = UDim2.new(0, 4, 0, y)
+    b.BackgroundColor3 = (name == "Home") and Color3.fromRGB(60, 60, 70) or Color3.fromRGB(30, 30, 38)
+    b.Text = name
+    b.TextColor3 = Color3.fromRGB(255, 255, 255)
+    b.TextScaled = true
+    b.Font = Enum.Font.GothamBold
+    b.AutoButtonColor = false
+    b.Parent = sidebar
+    corner(b, 6)
+    navButtons[name] = b
+    return b
+end
+
+local homeTabBtn = makeTab("HOME", 8)
+local execTabBtn = makeTab("EXECUTE", 46)
+
+local content = Instance.new("Frame")
+content.Size = UDim2.new(1, -84, 1, 0)
+content.Position = UDim2.new(0, 84, 0, 0)
+content.BackgroundTransparency = 1
+content.Parent = body
+
+for _, name in ipairs({"Home", "Execute"}) do
+    local p = Instance.new("Frame")
+    p.Name = name
+    p.Size = UDim2.new(1, -4, 1, -4)
+    p.Position = UDim2.new(0, 2, 0, 2)
+    p.BackgroundTransparency = 1
+    p.Visible = (name == "Home")
+    p.Parent = content
+    pages[name] = p
+end
+
+local function switchTab(name)
+    activeTab = name
+    for n, p in pairs(pages) do p.Visible = (n == name) end
+    for n, b in pairs(navButtons) do
+        b.BackgroundColor3 = (n == name) and Color3.fromRGB(60, 60, 70) or Color3.fromRGB(30, 30, 38)
+    end
+end
+
+homeTabBtn.MouseButton1Click:Connect(function() switchTab("Home") end)
+execTabBtn.MouseButton1Click:Connect(function() switchTab("Execute") end)
+
+-- ============================================================
+-- HOME PAGE
+-- ============================================================
+local home = pages.Home
+
+local avatar = Instance.new("ImageLabel")
+avatar.Size = UDim2.new(0, 60, 0, 60)
+avatar.Position = UDim2.new(0, 12, 0, 10)
+avatar.BackgroundColor3 = Color3.fromRGB(30, 32, 40)
+avatar.ScaleType = Enum.ScaleType.Crop
+avatar.Parent = home
+corner(avatar, 30)
+local avStroke = Instance.new("UIStroke")
+avStroke.Color = Color3.fromRGB(255, 120, 0)
+avStroke.Thickness = 2
+avStroke.Parent = avatar
+
+task.spawn(function()
+    local ok, img = pcall(function()
+        return Players:GetUserThumbnailAsync(player.UserId,
+            Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size180x180)
+    end)
+    if ok then avatar.Image = img end
+end)
+
+local nameLbl = Instance.new("TextLabel")
+nameLbl.Size = UDim2.new(1, -90, 0, 20)
+nameLbl.Position = UDim2.new(0, 80, 0, 12)
+nameLbl.BackgroundTransparency = 1
+nameLbl.Text = player.DisplayName
+nameLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+nameLbl.TextXAlignment = Enum.TextXAlignment.Left
+nameLbl.TextScaled = true
+nameLbl.Font = Enum.Font.GothamBold
+nameLbl.Parent = home
+
+local userLbl = Instance.new("TextLabel")
+userLbl.Size = UDim2.new(1, -90, 0, 14)
+userLbl.Position = UDim2.new(0, 80, 0, 32)
+userLbl.BackgroundTransparency = 1
+userLbl.Text = "@" .. player.Name
+userLbl.TextColor3 = Color3.fromRGB(180, 180, 190)
+userLbl.TextXAlignment = Enum.TextXAlignment.Left
+userLbl.TextScaled = true
+userLbl.Font = Enum.Font.Gotham
+userLbl.Parent = home
+
+local statusLbl = Instance.new("TextLabel")
+statusLbl.Size = UDim2.new(1, -90, 0, 14)
+statusLbl.Position = UDim2.new(0, 80, 0, 48)
+statusLbl.BackgroundTransparency = 1
+statusLbl.Text = "Status: Online"
+statusLbl.TextColor3 = Color3.fromRGB(120, 220, 140)
+statusLbl.TextXAlignment = Enum.TextXAlignment.Left
+statusLbl.TextScaled = true
+statusLbl.Font = Enum.Font.Gotham
+statusLbl.Parent = home
+
+local statsFrame = Instance.new("Frame")
+statsFrame.Size = UDim2.new(1, -20, 0, 60)
+statsFrame.Position = UDim2.new(0, 10, 0, 80)
+statsFrame.BackgroundColor3 = Color3.fromRGB(24, 24, 30)
+statsFrame.BorderSizePixel = 0
+statsFrame.Parent = home
+corner(statsFrame, 8)
+
+local function makeStat(x, labelText)
+    local f = Instance.new("Frame")
+    f.Size = UDim2.new(0.5, -6, 1, -8)
+    f.Position = UDim2.new(x, 2, 0, 4)
+    f.BackgroundColor3 = Color3.fromRGB(32, 32, 40)
+    f.BorderSizePixel = 0
+    f.Parent = statsFrame
+    corner(f, 6)
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(1, -8, 0, 16)
+    lbl.Position = UDim2.new(0, 4, 0, 4)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = labelText
+    lbl.TextColor3 = Color3.fromRGB(180, 180, 190)
+    lbl.TextScaled = true
+    lbl.Font = Enum.Font.Gotham
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.Parent = f
+
+    local val = Instance.new("TextLabel")
+    val.Size = UDim2.new(1, -8, 0, 22)
+    val.Position = UDim2.new(0, 4, 0, 22)
+    val.BackgroundTransparency = 1
+    val.Text = "0"
+    val.TextColor3 = Color3.fromRGB(255, 200, 0)
+    val.TextScaled = true
+    val.Font = Enum.Font.GothamBold
+    val.TextXAlignment = Enum.TextXAlignment.Left
+    val.Parent = f
+
+    return val
+end
+
+local fpsVal = makeStat(0, "FPS")
+local pingVal = makeStat(0.5, "PING")
+
+local infoLbl = Instance.new("TextLabel")
+infoLbl.Size = UDim2.new(1, -20, 1, -150)
+infoLbl.Position = UDim2.new(0, 10, 0, 150)
+infoLbl.BackgroundColor3 = Color3.fromRGB(24, 24, 30)
+infoLbl.BorderSizePixel = 0
+infoLbl.Text = "Lyy+Lotus FE Mega V3\n\nFitur di tab EXECUTE:\n• Decal Spam (banyak)\n• Rainbow Parts\n• Body Text LYY+LOTUS\n• Skybox Merah\n• Nuts Lil Peep\n• Api Hijau\n• Lag Killer\n\nTap EXECUTE di kiri untuk aktifkan."
+infoLbl.TextColor3 = Color3.fromRGB(180, 180, 190)
+infoLbl.TextScaled = true
+infoLbl.TextWrapped = true
+infoLbl.Font = Enum.Font.Gotham
+infoLbl.Parent = home
+corner(infoLbl, 8)
+
+-- FPS + PING realtime
+local frames = 0
+local lastClock = os.clock()
+RunService.RenderStepped:Connect(function()
+    frames = frames + 1
+    if os.clock() - lastClock >= 1 then
+        fpsVal.Text = tostring(frames)
+        frames = 0
+        lastClock = os.clock()
+    end
+end)
+
+task.spawn(function()
+    while screenGui.Parent do
+        local ok, ping = pcall(function()
+            return Stats.Network.ServerStatsItem["Data Ping"]:GetValue()
+        end)
+        if ok and ping then pingVal.Text = tostring(math.floor(ping)) .. " ms" end
+        task.wait(1)
+    end
+end)
+
+-- ============================================================
+-- EXECUTE PAGE
+-- ============================================================
+local exec = pages.Execute
+
+local function makeBtn(name, y, color, callback)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(1, -12, 0, 34)
+    btn.Position = UDim2.new(0, 6, 0, y)
+    btn.BackgroundColor3 = color
+    btn.Text = name
+    btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    btn.TextScaled = true
+    btn.Font = Enum.Font.GothamBold
+    btn.AutoButtonColor = false
+    btn.Parent = exec
+    corner(btn, 6)
+    btn.MouseButton1Click:Connect(function() callback(btn) end)
+    return btn
+end
+
+local decalBtn = makeBtn("DECAL SPAM: OFF", 8, Color3.fromRGB(40, 42, 54), function(btn)
+    if state.decalSpam then stopDecalSpam(); btn.Text = "DECAL SPAM: OFF"; btn.BackgroundColor3 = Color3.fromRGB(40, 42, 54)
+    else startDecalSpam(); btn.Text = "DECAL SPAM: ON"; btn.BackgroundColor3 = Color3.fromRGB(180, 30, 30) end
+end)
+
+local rainbowBtn = makeBtn("RAINBOW PARTS: OFF", 46, Color3.fromRGB(40, 42, 54), function(btn)
+    if state.rainbowParts then stopRainbowParts(); btn.Text = "RAINBOW PARTS: OFF"; btn.BackgroundColor3 = Color3.fromRGB(40, 42, 54)
+    else startRainbowParts(); btn.Text = "RAINBOW PARTS: ON"; btn.BackgroundColor3 = Color3.fromRGB(60, 40, 140) end
+end)
+
+local bodyBtn = makeBtn("BODY TEXT: OFF", 84, Color3.fromRGB(40, 42, 54), function(btn)
+    if state.bodyText then stopBodyText(); btn.Text = "BODY TEXT: OFF"; btn.BackgroundColor3 = Color3.fromRGB(40, 42, 54)
+    else startBodyText(); btn.Text = "BODY TEXT: ON"; btn.BackgroundColor3 = Color3.fromRGB(30, 90, 50) end
+end)
+
+local skyBtn = makeBtn("SKYBOX MERAH: OFF", 122, Color3.fromRGB(40, 42, 54), function(btn)
+    if state.skybox then stopSkybox(); btn.Text = "SKYBOX MERAH: OFF"; btn.BackgroundColor3 = Color3.fromRGB(40, 42, 54)
+    else startSkybox(); btn.Text = "SKYBOX MERAH: ON"; btn.BackgroundColor3 = Color3.fromRGB(180, 30, 30) end
+end)
+
+local nutsBtn = makeBtn("NUTS LIL PEEP: OFF", 160, Color3.fromRGB(40, 42, 54), function(btn)
+    if state.nuts then stopNuts(); btn.Text = "NUTS LIL PEEP: OFF"; btn.BackgroundColor3 = Color3.fromRGB(40, 42, 54)
+    else startNuts(); btn.Text = "NUTS LIL PEEP: ON"; btn.BackgroundColor3 = Color3.fromRGB(30, 90, 50) end
+end)
+
+local fireBtn = makeBtn("API HIJAU: OFF", 198, Color3.fromRGB(40, 42, 54), function(btn)
+    if state.greenFire then state.greenFire = false; clearGreenFire(); btn.Text = "API HIJAU: OFF"; btn.BackgroundColor3 = Color3.fromRGB(40, 42, 54)
+    else state.greenFire = true; for _, plr in ipairs(Players:GetPlayers()) do if plr.Character then applyGreenFire(plr.Character) end end
+        btn.Text = "API HIJAU: ON"; btn.BackgroundColor3 = Color3.fromRGB(30, 90, 50) end
+end)
+
+local lagBtn = makeBtn("LAG KILLER: OFF", 236, Color3.fromRGB(40, 42, 54), function(btn)
+    if state.lagKiller then stopLagKiller(); btn.Text = "LAG KILLER: OFF"; btn.BackgroundColor3 = Color3.fromRGB(40, 42, 54)
+    else startLagKiller(); btn.Text = "LAG KILLER: ON"; btn.BackgroundColor3 = Color3.fromRGB(180, 40, 40) end
+end)
+
+makeBtn("RESET ALL", 274, Color3.fromRGB(150, 40, 40), function()
+    stopDecalSpam(); stopRainbowParts(); stopBodyText(); stopSkybox(); stopNuts()
+    state.greenFire = false; clearGreenFire(); stopLagKiller()
+    for _, p in ipairs(spawnedParts) do if p and p.Parent then p:Destroy() end end
+    spawnedParts = {}; spawnedGuis = {}
+    decalBtn.Text = "DECAL SPAM: OFF"; decalBtn.BackgroundColor3 = Color3.fromRGB(40, 42, 54)
+    rainbowBtn.Text = "RAINBOW PARTS: OFF"; rainbowBtn.BackgroundColor3 = Color3.fromRGB(40, 42, 54)
+    bodyBtn.Text = "BODY TEXT: OFF"; bodyBtn.BackgroundColor3 = Color3.fromRGB(40, 42, 54)
+    skyBtn.Text = "SKYBOX MERAH: OFF"; skyBtn.BackgroundColor3 = Color3.fromRGB(40, 42, 54)
+    nutsBtn.Text = "NUTS LIL PEEP: OFF"; nutsBtn.BackgroundColor3 = Color3.fromRGB(40, 42, 54)
+    fireBtn.Text = "API HIJAU: OFF"; fireBtn.BackgroundColor3 = Color3.fromRGB(40, 42, 54)
+    lagBtn.Text = "LAG KILLER: OFF"; lagBtn.BackgroundColor3 = Color3.fromRGB(40, 42, 54)
+end)
+
+local minimized = false
+minBtn.MouseButton1Click:Connect(function()
+    minimized = not minimized
+    body.Visible = not minimized
+    if minimized then
+        frame.Size = UDim2.new(0, 280, 0, 34)
+        minBtn.Text = "+"
+    else
+        frame.Size = UDim2.new(0, 280, 0, 420)
+        minBtn.Text = "–"
+    end
+end)
+
+local dragging, dragStart, startPos
+header.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+    or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragStart = input.Position
+        startPos = frame.Position
+    end
+end)
+header.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+    or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = false
+    end
+end)
+UserInputService.InputChanged:Connect(function(input)
+    if not dragging then return end
+    if input.UserInputType == Enum.UserInputType.MouseMovement
+    or input.UserInputType == Enum.UserInputType.Touch then
+        local delta = input.Position - dragStart
+        frame.Position = UDim2.new(
+            startPos.X.Scale, startPos.X.Offset + delta.X,
+            startPos.Y.Scale, startPos.Y.Offset + delta.Y
+        )
+    end
+end)
+
+print("[LYY+LOTUS FE V3] loaded — Home dashboard + execute tab + decal banyak + nuts fix")
